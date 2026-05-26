@@ -1,0 +1,16 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.DS_Store
+venv/
+env/
+vscode/
+.vscode
+/node_modules
+dist/
+build/
+*.log
+*.bak
+*.tmp           
