@@ -134,19 +134,22 @@ export async function getAppointmentsByPatient(
   request: GetAppointmentsByPatientNameAndOrganizationNameRequest
 ): Promise<GetAppointmentsByPatientNameAndOrganizationNameResponse[]> {
   
-  const tokenData = await getExternalCoreToken();
-  const jwt = tokenData.token;
-
-  if (!jwt) {
-    throw new Error("Failed to obtain JWT token from external API");
+  const API_URL = process.env.MEDICAL_APP_API003_BASE_URL;
+  if (!API_URL) {
+    throw new Error("Missing MEDICAL_APP_API003_BASE_URL");
   }
 
-  // ✅ Usar a mesma env var padrão dos outros métodos
-  const baseUrl = process.env.MEDICAL_APP_API003_BASE_URL 
-    || process.env.MEDICAL_APP_API003_BASE_URL
-    || "https://medical-app-core-python-msc.onrender.com";
+  const tokenData = await getExternalCoreToken();
+  const jwt = tokenData.token;
+  if (!jwt) {
+    throw new Error("Failed to obtain JWT from external API");
+  }
 
-  const url = `${baseUrl}/appointments/${encodeURIComponent(request.patient_name)}/${encodeURIComponent(request.organization_name)}`;
+  const encodedPatientName = encodeURIComponent(request.patient_name);
+  const encodedOrgName = encodeURIComponent(request.organization_name);
+
+  // URL conforme o curl original
+  const url = `${API_URL}/appointments/${encodedPatientName}/${encodedOrgName}`;
 
   console.log("🌐 Fetching appointments from:", url);
 
@@ -154,20 +157,21 @@ export async function getAppointmentsByPatient(
     method: "GET",
     headers: {
       "accept": "application/json",
-      "token": jwt,
+      "token": jwt, // 🔴 precisa ser exatamente "token"
     },
   });
 
+  console.log("📡 Response status:", response.status);
+
   if (!response.ok) {
-    const errorText = await response.text();
-    console.error("❌ API Error:", response.status, errorText);
-    throw new Error(`${response.status}: ${errorText}`);
+    const text = await response.text();
+    throw new Error(`External API error: ${response.status} - ${text}`);
   }
 
   const data = await response.json();
-
-  // ✅ Normaliza: aceita objeto único ou array
   const appointments = Array.isArray(data) ? data : [data];
-
-  return appointments as GetAppointmentsByPatientNameAndOrganizationNameResponse[];
+  
+  console.log(`✅ Found ${appointments.length} appointments`);
+  
+  return appointments;
 }
