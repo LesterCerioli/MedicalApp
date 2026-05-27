@@ -22,6 +22,23 @@ export interface AppointmentResponse {
   created_at: string;
   updated_at: string;
 }
+export interface GetAppointmentsByPatientNameAndOrganizationNameRequest {
+  patient_name: string;
+  organization_name: string;
+}
+export interface GetAppointmentsByPatientNameAndOrganizationNameResponse {
+  organization_name: string;
+  patient_name: string;
+  doctor_name: string;
+  user_email: string;
+  specialization: string;
+  date_time: string;
+  notes: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+
+}
 
 export async function createAppointment(
   data: CreateAppointmentData
@@ -112,4 +129,45 @@ export async function getAllAppointments(filters?: {
   }
 
   return response.json();
+}
+export async function getAppointmentsByPatient(
+  request: GetAppointmentsByPatientNameAndOrganizationNameRequest
+): Promise<GetAppointmentsByPatientNameAndOrganizationNameResponse[]> {
+  
+  const tokenData = await getExternalCoreToken();
+  const jwt = tokenData.token;
+
+  if (!jwt) {
+    throw new Error("Failed to obtain JWT token from external API");
+  }
+
+  // ✅ Usar a mesma env var padrão dos outros métodos
+  const baseUrl = process.env.MEDICAL_APP_API003_BASE_URL 
+    || process.env.MEDICAL_APP_API003_BASE_URL
+    || "https://medical-app-core-python-msc.onrender.com";
+
+  const url = `${baseUrl}/appointments/${encodeURIComponent(request.patient_name)}/${encodeURIComponent(request.organization_name)}`;
+
+  console.log("🌐 Fetching appointments from:", url);
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      "accept": "application/json",
+      "token": jwt,
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error("❌ API Error:", response.status, errorText);
+    throw new Error(`${response.status}: ${errorText}`);
+  }
+
+  const data = await response.json();
+
+  // ✅ Normaliza: aceita objeto único ou array
+  const appointments = Array.isArray(data) ? data : [data];
+
+  return appointments as GetAppointmentsByPatientNameAndOrganizationNameResponse[];
 }
