@@ -1,56 +1,85 @@
 import { NextResponse } from "next/server";
-import { getAppointmentsByPatient } from "@/services/appointmentService";
+import { getExternalCoreToken } from "@/services/externalCoreApi";
 
 // =============================================================================
 // GET /api/appointments/patient/[patientName]/[organizationName]
 // Path params: patientName, organizationName
 // =============================================================================
 
+const BASE_URL = process.env.MEDICAL_APP_API003_BASE_URL;
+
 export async function GET(request, { params }) {
   try {
+    
     const { patientName, organizationName } = params;
-
+    
+    console.log('Params recebidos:', { patientName, organizationName });
+    
+    
     if (!patientName || !organizationName) {
       return NextResponse.json(
-        { error: "Missing required path params: patientName, organizationName" },
+        { error: 'Parâmetros faltando: patientName e organizationName são obrigatórios' },
         { status: 400 }
       );
     }
 
-    const result = await getAppointmentsByPatient({
-      patient_name: patientName,
-      organization_name: organizationName,
+    
+    const decodedPatient = decodeURIComponent(patientName);
+    const decodedOrg = decodeURIComponent(organizationName);
+
+    console.log(`Buscando agendamentos para: ${decodedPatient} / ${decodedOrg}`);
+
+    
+    const tokenData = await getExternalCoreToken();
+    const token = tokenData.token;
+    console.log('Token obtido:', token);
+    
+    
+    const externalUrl = `${BASE_URL}/appointments/${encodeURIComponent(decodedPatient)}/${encodeURIComponent(decodedOrg)}`;
+    console.log('Chamando URL externa:', externalUrl);
+    
+    const response = await fetch(externalUrl, {
+      method: 'GET',
+      headers: {
+        'accept': 'application/json',
+        'token': token,
+      },
     });
 
-    return NextResponse.json(result, { status: 200 });
-  } catch (err) {
-    return handleError(err);
-  }
-}
+    console.log('Resposta da API externa - Status:', response.status);
 
-// =============================================================================
-// Shared error handler
-// =============================================================================
+    
+    const data = await response.json();
+    console.log('Dados recebidos:', Array.isArray(data) ? `${data.length} itens` : data);
+    
+    
+    if (!response.ok) {
+      console.error('Erro na API externa:', response.status, data);
+      return NextResponse.json(
+        { 
+          error: data.details || data.message || `Erro na API externa: ${response.status}`,
+          status: response.status
+        },
+        { status: response.status }
+      );
+    }
 
-function handleError(err) {
-  const message = err.message || "Unknown error";
-
-  if (message.includes("401")) {
+    
+    const appointments = Array.isArray(data) ? data : [data];
+    
+    console.log(`Encontrados ${appointments.length} agendamentos`);
+    
+    
+    return NextResponse.json(appointments, { status: 200 });
+    
+  } catch (error) {
+    console.error('Erro na API route:', error);
     return NextResponse.json(
-      { error: "Unauthorized", details: message },
-      { status: 401 }
+      { 
+        error: 'Erro interno do servidor',
+        details: error.message 
+      },
+      { status: 500 }
     );
   }
-
-  if (message.includes("404")) {
-    return NextResponse.json(
-      { error: "Not Found", details: message },
-      { status: 404 }
-    );
-  }
-
-  return NextResponse.json(
-    { error: "Internal Server Error", details: message },
-    { status: 500 }
-  );
 }

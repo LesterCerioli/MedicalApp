@@ -22,6 +22,23 @@ export interface AppointmentResponse {
   created_at: string;
   updated_at: string;
 }
+export interface GetAppointmentsByPatientNameAndOrganizationNameRequest {
+  patient_name: string;
+  organization_name: string;
+}
+export interface GetAppointmentsByPatientNameAndOrganizationNameResponse {
+  organization_name: string;
+  patient_name: string;
+  doctor_name: string;
+  user_email: string;
+  specialization: string;
+  date_time: string;
+  notes: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+
+}
 
 export async function createAppointment(
   data: CreateAppointmentData
@@ -112,4 +129,49 @@ export async function getAllAppointments(filters?: {
   }
 
   return response.json();
+}
+export async function getAppointmentsByPatient(
+  request: GetAppointmentsByPatientNameAndOrganizationNameRequest
+): Promise<GetAppointmentsByPatientNameAndOrganizationNameResponse[]> {
+  
+  const API_URL = process.env.MEDICAL_APP_API003_BASE_URL;
+  if (!API_URL) {
+    throw new Error("Missing MEDICAL_APP_API003_BASE_URL");
+  }
+
+  const tokenData = await getExternalCoreToken();
+  const jwt = tokenData.token;
+  if (!jwt) {
+    throw new Error("Failed to obtain JWT from external API");
+  }
+
+  const encodedPatientName = encodeURIComponent(request.patient_name);
+  const encodedOrgName = encodeURIComponent(request.organization_name);
+
+  // URL conforme o curl original
+  const url = `${API_URL}/appointments/${encodedPatientName}/${encodedOrgName}`;
+
+  console.log("🌐 Fetching appointments from:", url);
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      "accept": "application/json",
+      "token": jwt, // 🔴 precisa ser exatamente "token"
+    },
+  });
+
+  console.log("📡 Response status:", response.status);
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`External API error: ${response.status} - ${text}`);
+  }
+
+  const data = await response.json();
+  const appointments = Array.isArray(data) ? data : [data];
+  
+  console.log(`✅ Found ${appointments.length} appointments`);
+  
+  return appointments;
 }

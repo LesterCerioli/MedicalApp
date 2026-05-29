@@ -5,7 +5,7 @@ export const FilterContainer = styled.div`
   border-radius: 12px;
   padding: 24px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  max-width: 800px;
+  max-width: 1200px;
   margin: 0 auto;
 `;
 
@@ -81,6 +81,11 @@ export const ConfirmButton = styled.button`
   
   &:active {
     transform: translateY(1px);
+  }
+  
+  &:disabled {
+    background-color: #ccc;
+    cursor: not-allowed;
   }
 `;
 
@@ -215,4 +220,80 @@ export const DisabledInput = styled.input`
   background-color: #f5f5f5;
   color: #666;
   cursor: not-allowed;
+`;
+
+// Novos estilos para a tabela
+export const TableContainer = styled.div`
+  overflow-x: auto;
+  margin-top: 1rem;
+  border-radius: 8px;
+  border: 1px solid #e0e0e0;
+`;
+
+export const Table = styled.table`
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+`;
+
+export const TableHead = styled.thead`
+  background-color: #f5f5f5;
+  
+  th {
+    padding: 12px;
+    text-align: left;
+    font-weight: 600;
+    color: #333;
+    border-bottom: 2px solid #e0e0e0;
+  }
+`;
+
+export const TableBody = styled.tbody`
+  tr {
+    border-bottom: 1px solid #e0e0e0;
+    transition: background-color 0.2s;
+    
+    &:hover {
+      background-color: #f9f9f9;
+    }
+  }
+  
+  td {
+    padding: 12px;
+    color: #555;
+  }
+`;
+
+export const StatusBadge = styled.span<{ status: string }>`
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  
+  ${({ status }) => {
+    switch (status.toLowerCase()) {
+      case 'scheduled':
+        return `
+          background-color: #e3f2fd;
+          color: #1976d2;
+        `;
+      case 'completed':
+        return `
+          background-color: #e8f5e8;
+          color: #2e7d32;
+        `;
+      case 'cancelled':
+        return `
+          background-color: #ffebee;
+          color: #c62828;
+        `;
+      default:
+        return `
+          background-color: #f5f5f5;
+          color: #666;
+        `;
+    }
+  }}
 `;
