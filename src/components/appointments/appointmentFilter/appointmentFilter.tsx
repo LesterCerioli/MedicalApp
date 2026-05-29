@@ -19,15 +19,19 @@ interface AppointmentResponse {
 type FetchStatus = "idle" | "loading" | "success" | "error";
 
 
+// Displays date/time as yyyy/mm/dd hh:mm AM/PM (UTC), in English.
 function formatDateTime(isoString: string): string {
-  return new Date(isoString).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+  const d = new Date(isoString);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  let hours = d.getUTCHours();
+  const minutes = String(d.getUTCMinutes()).padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  const hh = String(hours).padStart(2, "0");
+  return `${year}/${month}/${day} ${hh}:${minutes} ${ampm}`;
 }
 
 function formatDateOnly(isoString: string): string {
@@ -288,7 +292,8 @@ const AppointmentFilter: React.FC = () => {
   const [appointments, setAppointments]       = useState<AppointmentResponse[]>([]);
   const [status, setStatus]                   = useState<FetchStatus>("idle");
   const [errorMessage, setErrorMessage]       = useState<string>("");
-  const [filterDate, setFilterDate]           = useState<string>("");
+  const [filterDate, setFilterDate]           = useState<string>("");      // yyyy-MM-dd (used in filter)
+  const [filterDateInput, setFilterDateInput] = useState<string>("");      // yyyy/mm/dd (displayed)
   const [lastUpdated, setLastUpdated]         = useState<Date | null>(null);
   const [countdown, setCountdown]             = useState<number>(REFRESH_INTERVAL_MS / 1000);
   const [hoveredRow, setHoveredRow]           = useState<number | null>(null);
@@ -296,13 +301,31 @@ const AppointmentFilter: React.FC = () => {
   const intervalRef     = useRef<ReturnType<typeof setInterval> | null>(null);
   const countdownRef    = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Formats the typed filter as yyyy/mm/dd and keeps filterDate as yyyy-MM-dd.
+  const handleFilterDateChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "").slice(0, 8); // yyyymmdd
+    let display = digits;
+    if (digits.length > 6) {
+      display = `${digits.slice(0, 4)}/${digits.slice(4, 6)}/${digits.slice(6, 8)}`;
+    } else if (digits.length > 4) {
+      display = `${digits.slice(0, 4)}/${digits.slice(4, 6)}`;
+    }
+    setFilterDateInput(display);
+
+    if (digits.length === 8) {
+      setFilterDate(`${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`);
+    } else {
+      setFilterDate("");
+    }
+  };
+
   // ── Step 1: Read sessionStorage on mount ─────────────────────────────────
   useEffect(() => {
-    console.log("🚀 [AppointmentFilter] useEffect mount - lendo sessionStorage");
+    console.log("🚀 [AppointmentFilter] useEffect mount - reading sessionStorage");
     const storedName  = sessionStorage.getItem("userName")  ?? "";
     const storedEmail = sessionStorage.getItem("userEmail") ?? "";
-    console.log("📦 [sessionStorage] userName:", storedName || "(vazio)");
-    console.log("📦 [sessionStorage] userEmail:", storedEmail || "(vazio)");
+    console.log("📦 [sessionStorage] userName:", storedName || "(empty)");
+    console.log("📦 [sessionStorage] userEmail:", storedEmail || "(empty)");
     setPatientName(storedName);
     setUserEmail(storedEmail);
   }, []);
@@ -311,19 +334,19 @@ const AppointmentFilter: React.FC = () => {
   useEffect(() => {
     console.log("🔍 [AppointmentFilter] useEffect email - userEmail:", userEmail);
     if (!userEmail.trim()) {
-      console.log("⚠️ [AppointmentFilter] userEmail vazio, abortando fetchOrg");
+      console.log("⚠️ [AppointmentFilter] userEmail empty, aborting fetchOrg");
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(userEmail)) {
-      console.log("❌ [AppointmentFilter] Email inválido:", userEmail);
-      setOrgError("Email inválido em sessão");
+      console.log("❌ [AppointmentFilter] Invalid email:", userEmail);
+      setOrgError("Invalid email in session");
       return;
     }
 
     const fetchOrg = async () => {
-      console.log("🏥 [AppointmentFilter] Iniciando fetchOrg para email:", userEmail);
+      console.log("🏥 [AppointmentFilter] Starting fetchOrg for email:", userEmail);
       setOrgLoading(true);
       setOrgError("");
       try {
@@ -333,15 +356,15 @@ const AppointmentFilter: React.FC = () => {
         const json = await res.json();
         console.log("✅ [/api/organizations] Response data:", json);
         if (json.success && json.data?.organization_name) {
-          console.log("🏥 [AppointmentFilter] Organização definida:", json.data.organization_name);
+          console.log("🏥 [AppointmentFilter] Organization set:", json.data.organization_name);
           setOrganizationName(json.data.organization_name);
         } else {
-          console.log("❌ [/api/organizations] Organização não encontrada na resposta");
-          setOrgError("Organização não encontrada");
+          console.log("❌ [/api/organizations] Organization not found in response");
+          setOrgError("Organization not found");
         }
       } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : "Falha ao carregar organização";
-        console.error("💥 [/api/organizations] Erro:", msg);
+        const msg = e instanceof Error ? e.message : "Failed to load organization";
+        console.error("💥 [/api/organizations] Error:", msg);
         setOrgError(msg);
       } finally {
         setOrgLoading(false);
@@ -354,12 +377,12 @@ const AppointmentFilter: React.FC = () => {
 
   
   const fetchAppointments = useCallback(async (showLoading = false) => {
-    console.log("📋 [fetchAppointments] Chamado com showLoading:", showLoading);
-    console.log("📋 [fetchAppointments] patientName:", patientName.trim() || "(vazio)");
-    console.log("📋 [fetchAppointments] organizationName:", organizationName.trim() || "(vazio)");
+    console.log("📋 [fetchAppointments] Called with showLoading:", showLoading);
+    console.log("📋 [fetchAppointments] patientName:", patientName.trim() || "(empty)");
+    console.log("📋 [fetchAppointments] organizationName:", organizationName.trim() || "(empty)");
 
     if (!patientName.trim() || !organizationName.trim()) {
-      console.log("⚠️ [fetchAppointments] patientName ou organizationName vazio, abortando");
+      console.log("⚠️ [fetchAppointments] patientName or organizationName empty, aborting");
       return;
     }
 
@@ -371,7 +394,7 @@ const AppointmentFilter: React.FC = () => {
     try {
       
       const url = `/api/appointments/patient/${encodeURIComponent(patientName.trim())}/${encodeURIComponent(organizationName.trim())}`;
-      console.log("🌐 [fetchAppointments] Chamando API Route do Next.js:", url);
+      console.log("🌐 [fetchAppointments] Calling Next.js API Route:", url);
       
       const res = await fetch(url, {
         method: "GET",
@@ -387,17 +410,17 @@ const AppointmentFilter: React.FC = () => {
       }
 
       const data: AppointmentResponse[] = await res.json();
-      console.log("✅ [API Route] Dados recebidos:", data);
-      console.log("📊 [API Route] Total de agendamentos:", Array.isArray(data) ? data.length : 1);
+      console.log("✅ [API Route] Data received:", data);
+      console.log("📊 [API Route] Total appointments:", Array.isArray(data) ? data.length : 1);
       
       setAppointments(Array.isArray(data) ? data : [data]);
       setStatus("success");
       setLastUpdated(new Date());
       setCountdown(REFRESH_INTERVAL_MS / 1000);
-      console.log("✅ [fetchAppointments] Estado atualizado para success");
+      console.log("✅ [fetchAppointments] State updated to success");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erro desconhecido";
-      console.error("💥 [fetchAppointments] Erro:", msg);
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      console.error("💥 [fetchAppointments] Error:", msg);
       setErrorMessage(msg);
       setStatus("error");
     }
@@ -405,13 +428,13 @@ const AppointmentFilter: React.FC = () => {
 
   
   useEffect(() => {
-    console.log("🔄 [AppointmentFilter] useEffect fetch - patientName:", patientName.trim() || "(vazio)", "| organizationName:", organizationName.trim() || "(vazio)");
+    console.log("🔄 [AppointmentFilter] useEffect fetch - patientName:", patientName.trim() || "(empty)", "| organizationName:", organizationName.trim() || "(empty)");
     if (!patientName.trim() || !organizationName.trim()) {
-      console.log("⏳ [AppointmentFilter] Aguardando patientName e organizationName...");
+      console.log("⏳ [AppointmentFilter] Waiting for patientName and organizationName...");
       return;
     }
 
-    console.log("🚀 [AppointmentFilter] Ambos prontos! Iniciando fetchAppointments...");
+    console.log("🚀 [AppointmentFilter] Both ready! Starting fetchAppointments...");
     
     fetchAppointments(true);
 
@@ -427,7 +450,7 @@ const AppointmentFilter: React.FC = () => {
     }, 1_000);
 
     return () => {
-      console.log("🧹 [AppointmentFilter] Limpando intervals");
+      console.log("🧹 [AppointmentFilter] Clearing intervals");
       if (intervalRef.current)  clearInterval(intervalRef.current);
       if (countdownRef.current) clearInterval(countdownRef.current);
     };
@@ -435,7 +458,7 @@ const AppointmentFilter: React.FC = () => {
 
   
   const handleRefreshNow = () => {
-    console.log("👆 [AppointmentFilter] Refresh manual clicado");
+    console.log("👆 [AppointmentFilter] Manual refresh clicked");
     if (intervalRef.current)  clearInterval(intervalRef.current);
     if (countdownRef.current) clearInterval(countdownRef.current);
 
@@ -475,8 +498,8 @@ const AppointmentFilter: React.FC = () => {
             <div style={S.headerLeft}>
               <div style={S.headerIcon}>🗓</div>
               <div>
-                <h2 style={S.headerTitle}>Meus Agendamentos</h2>
-                <p style={S.headerSub}>Atualização automática a cada 30 s</p>
+                <h2 style={S.headerTitle}>My Appointments</h2>
+                <p style={S.headerSub}>Auto-refresh every 30 s</p>
               </div>
             </div>
 
@@ -485,7 +508,7 @@ const AppointmentFilter: React.FC = () => {
                 className="appt-refresh-btn"
                 style={S.refreshBadge}
                 onClick={handleRefreshNow}
-                title="Atualizar agora"
+                title="Refresh now"
               >
                 {status === "loading" ? (
                   <span style={S.spinner} />
@@ -493,8 +516,8 @@ const AppointmentFilter: React.FC = () => {
                   <span style={S.pulseRing} />
                 )}
                 {status === "loading"
-                  ? "Atualizando..."
-                  : `Próxima: ${countdown}s`}
+                  ? "Refreshing..."
+                  : `Next: ${countdown}s`}
               </button>
             )}
           </div>
@@ -513,7 +536,7 @@ const AppointmentFilter: React.FC = () => {
                   <>
                     <span style={S.spinner} />
                     <span style={{ fontSize: "0.8rem", color: "#6B7280" }}>
-                      Carregando organização...
+                      Loading organization...
                     </span>
                   </>
                 ) : orgError ? (
@@ -524,7 +547,7 @@ const AppointmentFilter: React.FC = () => {
                 ) : (
                   <>
                     <span style={{ fontSize: "0.78rem", color: "#0369A1", fontWeight: 600 }}>
-                      Sessão:
+                      Session:
                     </span>
                     {patientName && (
                       <span style={{
@@ -548,7 +571,7 @@ const AppointmentFilter: React.FC = () => {
                     )}
                     {lastUpdated && (
                       <span style={{ fontSize: "0.75rem", color: "#6B7280", marginLeft: "auto" }}>
-                        Última atualização: {lastUpdated.toLocaleTimeString("pt-BR")}
+                        Last updated: {lastUpdated.toLocaleTimeString("en-US")}
                       </span>
                     )}
                   </>
@@ -561,7 +584,7 @@ const AppointmentFilter: React.FC = () => {
               <div style={S.emptyBox}>
                 <span style={{ ...S.spinner, width: 28, height: 28, borderWidth: 3 }} />
                 <p style={{ margin: "12px 0 0", fontSize: "0.9rem" }}>
-                  Carregando agendamentos...
+                  Loading appointments...
                 </p>
               </div>
             )}
@@ -571,10 +594,10 @@ const AppointmentFilter: React.FC = () => {
               <div style={S.emptyBox}>
                 <div style={{ fontSize: 32, marginBottom: 8 }}>🔐</div>
                 <p style={{ margin: 0, fontWeight: 500 }}>
-                  Sessão não identificada
+                  Session not identified
                 </p>
                 <p style={{ margin: "4px 0 0", fontSize: "0.82rem" }}>
-                  Faça login para visualizar seus agendamentos
+                  Log in to view your appointments
                 </p>
               </div>
             )}
@@ -584,7 +607,7 @@ const AppointmentFilter: React.FC = () => {
               <div style={S.errorBox}>
                 <span>⚠️</span>
                 <div>
-                  <strong>Erro ao buscar agendamentos</strong>
+                  <strong>Error fetching appointments</strong>
                   <br />
                   <span style={{ opacity: 0.85 }}>{errorMessage}</span>
                 </div>
@@ -598,19 +621,21 @@ const AppointmentFilter: React.FC = () => {
 
                 <div style={S.filterRow}>
                   <div style={S.fieldGroup}>
-                    <label style={S.label}>Filtrar por data</label>
+                    <label style={S.label}>Filter by date</label>
                     <input
                       className="appt-input"
                       style={S.input}
-                      type="date"
-                      value={filterDate}
-                      onChange={(e) => setFilterDate(e.target.value)}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="yyyy/mm/dd"
+                      value={filterDateInput}
+                      onChange={(e) => handleFilterDateChange(e.target.value)}
                     />
                   </div>
                   <span style={S.resultsCount}>
                     {displayed.length > 0
-                      ? `${displayed.length} agendamento${displayed.length !== 1 ? "s" : ""}`
-                      : "Nenhum resultado para este filtro"}
+                      ? `${displayed.length} appointment${displayed.length !== 1 ? "s" : ""}`
+                      : "No results for this filter"}
                   </span>
                 </div>
 
@@ -619,7 +644,7 @@ const AppointmentFilter: React.FC = () => {
                     <table style={S.table}>
                       <thead>
                         <tr>
-                          {["Organização","Paciente","Médico","Especialização","Data/Hora","Status","Criado em","Atualizado em"].map((col) => (
+                          {["Organization","Patient","Doctor","Specialization","Date/Time","Status","Created at","Updated at"].map((col) => (
                             <th key={col} style={S.th}>{col}</th>
                           ))}
                         </tr>
@@ -656,9 +681,9 @@ const AppointmentFilter: React.FC = () => {
                 ) : (
                   <div style={S.emptyBox}>
                     <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
-                    <p style={{ margin: 0, fontWeight: 500 }}>Nenhum agendamento nesta data</p>
+                    <p style={{ margin: 0, fontWeight: 500 }}>No appointments on this date</p>
                     <p style={{ margin: "4px 0 0", fontSize: "0.82rem" }}>
-                      Tente remover o filtro de data
+                      Try removing the date filter
                     </p>
                   </div>
                 )}
