@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState, useRef, CSSProperties } from "react";
+import React, { useState, useRef, useEffect, useCallback, CSSProperties } from "react";
 
-// ─── Types ──────────────────────────────────────────────────────────────────
 
 interface AppointmentResponse {
   organization_name: string;
@@ -19,18 +18,20 @@ interface AppointmentResponse {
 
 type FetchStatus = "idle" | "loading" | "success" | "error";
 
-// ─── Helpers ────────────────────────────────────────────────────────────────
 
+// Displays date/time as yyyy/mm/dd hh:mm AM/PM (UTC), in English.
 function formatDateTime(isoString: string): string {
   const d = new Date(isoString);
-  return d.toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  let hours = d.getUTCHours();
+  const minutes = String(d.getUTCMinutes()).padStart(2, "0");
+  const ampm = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  const hh = String(hours).padStart(2, "0");
+  return `${year}/${month}/${day} ${hh}:${minutes} ${ampm}`;
 }
 
 function formatDateOnly(isoString: string): string {
@@ -42,16 +43,14 @@ function filterByDate(
   filterDate: string
 ): AppointmentResponse[] {
   if (!filterDate.trim()) return appointments;
-  return appointments.filter(
-    (a) => formatDateOnly(a.date_time) === filterDate
-  );
+  return appointments.filter((a) => formatDateOnly(a.date_time) === filterDate);
 }
 
 const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   scheduled: { bg: "#EFF6FF", text: "#1D4ED8", border: "#BFDBFE" },
-  completed: { bg: "#F0FDF4", text: "#15803D", border: "#BBF7D0" },
-  cancelled: { bg: "#FEF2F2", text: "#B91C1C", border: "#FECACA" },
-  pending:   { bg: "#FFFBEB", text: "#B45309", border: "#FDE68A" },
+  completed:  { bg: "#F0FDF4", text: "#15803D", border: "#BBF7D0" },
+  cancelled:  { bg: "#FEF2F2", text: "#B91C1C", border: "#FECACA" },
+  pending:    { bg: "#FFFBEB", text: "#B45309", border: "#FDE68A" },
 };
 
 function getStatusStyle(status: string): CSSProperties {
@@ -65,40 +64,44 @@ function getStatusStyle(status: string): CSSProperties {
     fontSize: "0.72rem",
     fontWeight: 600,
     letterSpacing: "0.04em",
-    textTransform: "capitalize" as const,
+    textTransform: "capitalize",
     backgroundColor: colors.bg,
     color: colors.text,
     border: `1px solid ${colors.border}`,
   };
 }
 
-// ─── Inline Styles ───────────────────────────────────────────────────────────
 
-const styles = {
+const REFRESH_INTERVAL_MS = 30_000;
+
+
+const S: Record<string, CSSProperties> = {
   container: {
     fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
     maxWidth: 1100,
     margin: "0 auto",
     padding: "32px 24px",
     color: "#111827",
-  } as CSSProperties,
-
+  },
   card: {
     background: "#fff",
     borderRadius: 16,
     boxShadow: "0 1px 4px rgba(0,0,0,0.06), 0 4px 24px rgba(0,0,0,0.07)",
     overflow: "hidden",
-  } as CSSProperties,
-
+  },
   header: {
-    padding: "24px 32px 20px",
-    borderBottom: "1px solid #F3F4F6",
+    padding: "20px 28px",
     background: "linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%)",
     display: "flex",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 12,
-  } as CSSProperties,
-
+  },
+  headerLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+  },
   headerIcon: {
     width: 40,
     height: 40,
@@ -108,143 +111,123 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     fontSize: 20,
-  } as CSSProperties,
-
+    flexShrink: 0,
+  },
   headerTitle: {
     margin: 0,
-    fontSize: "1.25rem",
+    fontSize: "1.2rem",
     fontWeight: 700,
     color: "#fff",
     letterSpacing: "-0.02em",
-  } as CSSProperties,
-
+  },
   headerSub: {
     margin: "2px 0 0",
-    fontSize: "0.8rem",
+    fontSize: "0.78rem",
     color: "rgba(255,255,255,0.75)",
-  } as CSSProperties,
-
-  body: {
-    padding: "28px 32px",
-  } as CSSProperties,
-
-  formRow: {
+  },
+  refreshBadge: {
     display: "flex",
-    gap: 16,
-    alignItems: "flex-end",
+    alignItems: "center",
+    gap: 6,
+    background: "rgba(255,255,255,0.15)",
+    border: "1px solid rgba(255,255,255,0.25)",
+    borderRadius: 20,
+    padding: "4px 12px",
+    fontSize: "0.75rem",
+    color: "rgba(255,255,255,0.9)",
+    fontWeight: 500,
+    cursor: "pointer",
+    flexShrink: 0,
+    transition: "background 0.15s",
+  },
+  body: {
+    padding: "24px 28px",
+  },
+  contextBar: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "10px 16px",
+    background: "#F0F9FF",
+    border: "1px solid #BAE6FD",
+    borderRadius: 10,
+    marginBottom: 20,
     flexWrap: "wrap" as const,
-    marginBottom: 4,
-  } as CSSProperties,
-
+  },
+  contextLabel: {
+    fontSize: "0.78rem",
+    color: "#0369A1",
+    fontWeight: 600,
+  },
+  contextChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    padding: "3px 10px",
+    background: "#fff",
+    border: "1px solid #BAE6FD",
+    borderRadius: 6,
+    fontSize: "0.8rem",
+    color: "#0C4A6E",
+    fontWeight: 500,
+  },
+  filterRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    marginBottom: 16,
+    flexWrap: "wrap" as const,
+    gap: 12,
+  },
   fieldGroup: {
     display: "flex",
     flexDirection: "column" as const,
-    gap: 6,
-    flex: 1,
+    gap: 5,
     minWidth: 180,
-  } as CSSProperties,
-
+  },
   label: {
-    fontSize: "0.78rem",
-    fontWeight: 600,
+    fontSize: "0.72rem",
+    fontWeight: 700,
     color: "#6B7280",
-    letterSpacing: "0.05em",
+    letterSpacing: "0.06em",
     textTransform: "uppercase" as const,
-  } as CSSProperties,
-
+  },
   input: {
-    height: 42,
-    padding: "0 14px",
+    height: 38,
+    padding: "0 12px",
     border: "1.5px solid #E5E7EB",
-    borderRadius: 10,
-    fontSize: "0.9rem",
+    borderRadius: 8,
+    fontSize: "0.88rem",
     color: "#111827",
     background: "#FAFAFA",
     outline: "none",
-    transition: "border-color 0.15s, box-shadow 0.15s",
-    width: "100%",
     boxSizing: "border-box" as const,
-  } as CSSProperties,
-
-  btnPrimary: {
-    height: 42,
-    padding: "0 22px",
-    background: "linear-gradient(135deg, #1E40AF, #3B82F6)",
-    color: "#fff",
-    border: "none",
-    borderRadius: 10,
-    fontSize: "0.88rem",
+  },
+  resultsCount: {
+    fontSize: "0.85rem",
     fontWeight: 600,
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    whiteSpace: "nowrap" as const,
-    boxShadow: "0 2px 8px rgba(59,130,246,0.3)",
-    transition: "opacity 0.15s, transform 0.1s",
-  } as CSSProperties,
-
-  btnSecondary: {
-    height: 42,
-    padding: "0 18px",
-    background: "#F3F4F6",
     color: "#374151",
-    border: "1.5px solid #E5E7EB",
-    borderRadius: 10,
-    fontSize: "0.88rem",
-    fontWeight: 600,
-    cursor: "pointer",
-    whiteSpace: "nowrap" as const,
-    transition: "background 0.15s",
-  } as CSSProperties,
-
-  btnDisabled: {
-    opacity: 0.5,
-    cursor: "not-allowed",
-  } as CSSProperties,
-
+    alignSelf: "flex-end",
+  },
   divider: {
     height: 1,
     background: "#F3F4F6",
-    margin: "24px 0",
-  } as CSSProperties,
-
-  filterRow: {
-    display: "flex",
-    gap: 16,
-    alignItems: "flex-end",
-    marginBottom: 20,
-  } as CSSProperties,
-
-  resultsMeta: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 16,
-  } as CSSProperties,
-
-  resultsCount: {
-    fontSize: "0.88rem",
-    fontWeight: 600,
-    color: "#374151",
-  } as CSSProperties,
-
+    margin: "16px 0",
+  },
   tableWrapper: {
     overflowX: "auto" as const,
     borderRadius: 12,
     border: "1px solid #E5E7EB",
-  } as CSSProperties,
-
+  },
   table: {
     width: "100%",
     borderCollapse: "collapse" as const,
     fontSize: "0.85rem",
-  } as CSSProperties,
-
+  },
   th: {
-    padding: "12px 16px",
+    padding: "11px 14px",
     textAlign: "left" as const,
-    fontSize: "0.72rem",
+    fontSize: "0.7rem",
     fontWeight: 700,
     letterSpacing: "0.06em",
     textTransform: "uppercase" as const,
@@ -252,19 +235,13 @@ const styles = {
     background: "#F9FAFB",
     borderBottom: "1px solid #E5E7EB",
     whiteSpace: "nowrap" as const,
-  } as CSSProperties,
-
+  },
   td: {
-    padding: "13px 16px",
+    padding: "12px 14px",
     borderBottom: "1px solid #F3F4F6",
     color: "#374151",
     verticalAlign: "middle" as const,
-  } as CSSProperties,
-
-  trHover: {
-    background: "#F9FAFB",
-  } as CSSProperties,
-
+  },
   errorBox: {
     display: "flex",
     alignItems: "flex-start",
@@ -275,279 +252,400 @@ const styles = {
     borderRadius: 10,
     color: "#B91C1C",
     fontSize: "0.88rem",
-    marginTop: 16,
-  } as CSSProperties,
-
-  loadingBox: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    padding: "40px",
-    color: "#6B7280",
-    fontSize: "0.9rem",
-  } as CSSProperties,
-
+  },
   emptyBox: {
     textAlign: "center" as const,
     padding: "48px 24px",
     color: "#9CA3AF",
-  } as CSSProperties,
-
+  },
   spinner: {
-    width: 18,
-    height: 18,
-    border: "2px solid rgba(255,255,255,0.3)",
-    borderTop: "2px solid #fff",
+    width: 16,
+    height: 16,
+    border: "2px solid rgba(59,130,246,0.2)",
+    borderTop: "2px solid #3B82F6",
     borderRadius: "50%",
-    animation: "spin 0.7s linear infinite",
+    animation: "apptSpin 0.7s linear infinite",
     display: "inline-block",
-  } as CSSProperties,
+    verticalAlign: "middle",
+  },
+  pulseRing: {
+    width: 8,
+    height: 8,
+    borderRadius: "50%",
+    background: "#10B981",
+    animation: "apptPulse 2s ease-in-out infinite",
+    display: "inline-block",
+  },
 };
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
 const AppointmentFilter: React.FC = () => {
-  const [patientName, setPatientName]       = useState("");
-  const [organizationName, setOrganizationName] = useState("");
-  const [filterDate, setFilterDate]         = useState("");
-  const [appointments, setAppointments]     = useState<AppointmentResponse[]>([]);
-  const [status, setStatus]                 = useState<FetchStatus>("idle");
-  const [errorMessage, setErrorMessage]     = useState("");
-  const [hoveredRow, setHoveredRow]         = useState<number | null>(null);
+  // ── Context from session ──────────────────────────────────────────────────
+  const [patientName, setPatientName]         = useState<string>("");
+  const [organizationName, setOrganizationName] = useState<string>("");
+  const [userEmail, setUserEmail]             = useState<string>("");
+  const [orgLoading, setOrgLoading]           = useState<boolean>(false);
+  const [orgError, setOrgError]               = useState<string>("");
 
-  const cachedTokenRef  = useRef<string | null>(null);
-  const tokenExpiryRef  = useRef<number | null>(null);
+  // ── Appointments state ───────────────────────────────────────────────────
+  const [appointments, setAppointments]       = useState<AppointmentResponse[]>([]);
+  const [status, setStatus]                   = useState<FetchStatus>("idle");
+  const [errorMessage, setErrorMessage]       = useState<string>("");
+  const [filterDate, setFilterDate]           = useState<string>("");      // yyyy-MM-dd (used in filter)
+  const [filterDateInput, setFilterDateInput] = useState<string>("");      // yyyy/mm/dd (displayed)
+  const [lastUpdated, setLastUpdated]         = useState<Date | null>(null);
+  const [countdown, setCountdown]             = useState<number>(REFRESH_INTERVAL_MS / 1000);
+  const [hoveredRow, setHoveredRow]           = useState<number | null>(null);
 
-  // ── Token ────────────────────────────────────────────────────────────────
-  const getValidToken = async (): Promise<string> => {
-    if (
-      cachedTokenRef.current &&
-      tokenExpiryRef.current &&
-      Date.now() < tokenExpiryRef.current
-    ) {
-      return cachedTokenRef.current;
+  const intervalRef     = useRef<ReturnType<typeof setInterval> | null>(null);
+  const countdownRef    = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Formats the typed filter as yyyy/mm/dd and keeps filterDate as yyyy-MM-dd.
+  const handleFilterDateChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "").slice(0, 8); // yyyymmdd
+    let display = digits;
+    if (digits.length > 6) {
+      display = `${digits.slice(0, 4)}/${digits.slice(4, 6)}/${digits.slice(6, 8)}`;
+    } else if (digits.length > 4) {
+      display = `${digits.slice(0, 4)}/${digits.slice(4, 6)}`;
     }
+    setFilterDateInput(display);
 
-    const response = await fetch(
-      "https://medical-app-core-python-msc.onrender.com/auth/token",
-      {
-        method: "POST",
-        headers: { "accept": "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({
-          client_id: "lts_a7f_5202l",
-          client_secret: "k9Hp4$mQ!2vN6rT1",
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`Falha ao obter token: ${response.status}`);
+    if (digits.length === 8) {
+      setFilterDate(`${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`);
+    } else {
+      setFilterDate("");
     }
-
-    const data = await response.json();
-    cachedTokenRef.current = data.token as string;
-    tokenExpiryRef.current = new Date(data.expires_at).getTime() - 5000;
-
-    return cachedTokenRef.current;
   };
 
-  // ── Search ───────────────────────────────────────────────────────────────
-  const handleSearch = async () => {
-    if (!patientName.trim() || !organizationName.trim()) return;
+  // ── Step 1: Read sessionStorage on mount ─────────────────────────────────
+  useEffect(() => {
+    console.log("🚀 [AppointmentFilter] useEffect mount - reading sessionStorage");
+    const storedName  = sessionStorage.getItem("userName")  ?? "";
+    const storedEmail = sessionStorage.getItem("userEmail") ?? "";
+    console.log("📦 [sessionStorage] userName:", storedName || "(empty)");
+    console.log("📦 [sessionStorage] userEmail:", storedEmail || "(empty)");
+    setPatientName(storedName);
+    setUserEmail(storedEmail);
+  }, []);
 
-    setStatus("loading");
-    setErrorMessage("");
-    setAppointments([]);
+  // ── Step 2: Fetch organization name when email is ready ───────────────────
+  useEffect(() => {
+    console.log("🔍 [AppointmentFilter] useEffect email - userEmail:", userEmail);
+    if (!userEmail.trim()) {
+      console.log("⚠️ [AppointmentFilter] userEmail empty, aborting fetchOrg");
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(userEmail)) {
+      console.log("❌ [AppointmentFilter] Invalid email:", userEmail);
+      setOrgError("Invalid email in session");
+      return;
+    }
+
+    const fetchOrg = async () => {
+      console.log("🏥 [AppointmentFilter] Starting fetchOrg for email:", userEmail);
+      setOrgLoading(true);
+      setOrgError("");
+      try {
+        const res = await fetch(`/api/organizations?email=${encodeURIComponent(userEmail)}`);
+        console.log("📡 [/api/organizations] Response status:", res.status);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        console.log("✅ [/api/organizations] Response data:", json);
+        if (json.success && json.data?.organization_name) {
+          console.log("🏥 [AppointmentFilter] Organization set:", json.data.organization_name);
+          setOrganizationName(json.data.organization_name);
+        } else {
+          console.log("❌ [/api/organizations] Organization not found in response");
+          setOrgError("Organization not found");
+        }
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : "Failed to load organization";
+        console.error("💥 [/api/organizations] Error:", msg);
+        setOrgError(msg);
+      } finally {
+        setOrgLoading(false);
+      }
+    };
+
+    const t = setTimeout(fetchOrg, 300);
+    return () => clearTimeout(t);
+  }, [userEmail]);
+
+  
+  const fetchAppointments = useCallback(async (showLoading = false) => {
+    console.log("📋 [fetchAppointments] Called with showLoading:", showLoading);
+    console.log("📋 [fetchAppointments] patientName:", patientName.trim() || "(empty)");
+    console.log("📋 [fetchAppointments] organizationName:", organizationName.trim() || "(empty)");
+
+    if (!patientName.trim() || !organizationName.trim()) {
+      console.log("⚠️ [fetchAppointments] patientName or organizationName empty, aborting");
+      return;
+    }
+
+    if (showLoading) {
+      setStatus("loading");
+      setErrorMessage("");
+    }
 
     try {
-      const token = await getValidToken();
-
-      const url = `https://medical-app-core-python-msc.onrender.com/appointments/${encodeURIComponent(
-        patientName.trim()
-      )}/${encodeURIComponent(organizationName.trim())}`;
-
-      const response = await fetch(url, {
-        headers: { "accept": "application/json", "token": token },
+      
+      const url = `/api/appointments/patient/${encodeURIComponent(patientName.trim())}/${encodeURIComponent(organizationName.trim())}`;
+      console.log("🌐 [fetchAppointments] Calling Next.js API Route:", url);
+      
+      const res = await fetch(url, {
+        method: "GET",
+        headers: { "Accept": "application/json" },
       });
+      
+      console.log("📡 [API Route] Response status:", res.status);
 
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({ details: response.statusText }));
-        throw new Error(body.details || `HTTP ${response.status}`);
+      if (!res.ok) {
+        const error = await res.json();
+        console.error("❌ [API Route] Error response:", error);
+        throw new Error(error.details || error.error || `HTTP ${res.status}`);
       }
 
-      const data: AppointmentResponse[] = await response.json();
+      const data: AppointmentResponse[] = await res.json();
+      console.log("✅ [API Route] Data received:", data);
+      console.log("📊 [API Route] Total appointments:", Array.isArray(data) ? data.length : 1);
+      
       setAppointments(Array.isArray(data) ? data : [data]);
       setStatus("success");
+      setLastUpdated(new Date());
+      setCountdown(REFRESH_INTERVAL_MS / 1000);
+      console.log("✅ [fetchAppointments] State updated to success");
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "Erro desconhecido");
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      console.error("💥 [fetchAppointments] Error:", msg);
+      setErrorMessage(msg);
       setStatus("error");
     }
-  };
+  }, [patientName, organizationName]);
 
-  const handleClear = () => {
-    setPatientName("");
-    setOrganizationName("");
-    setFilterDate("");
-    setAppointments([]);
-    setStatus("idle");
-    setErrorMessage("");
-    // Note: token cache is intentionally kept — it's still valid for reuse
+  
+  useEffect(() => {
+    console.log("🔄 [AppointmentFilter] useEffect fetch - patientName:", patientName.trim() || "(empty)", "| organizationName:", organizationName.trim() || "(empty)");
+    if (!patientName.trim() || !organizationName.trim()) {
+      console.log("⏳ [AppointmentFilter] Waiting for patientName and organizationName...");
+      return;
+    }
+
+    console.log("🚀 [AppointmentFilter] Both ready! Starting fetchAppointments...");
+    
+    fetchAppointments(true);
+
+    
+    intervalRef.current = setInterval(() => {
+      console.log("⏰ [AppointmentFilter] Interval triggered - auto-refresh");
+      fetchAppointments(false);
+    }, REFRESH_INTERVAL_MS);
+
+    
+    countdownRef.current = setInterval(() => {
+      setCountdown((c) => (c <= 1 ? REFRESH_INTERVAL_MS / 1000 : c - 1));
+    }, 1_000);
+
+    return () => {
+      console.log("🧹 [AppointmentFilter] Clearing intervals");
+      if (intervalRef.current)  clearInterval(intervalRef.current);
+      if (countdownRef.current) clearInterval(countdownRef.current);
+    };
+  }, [patientName, organizationName, fetchAppointments]);
+
+  
+  const handleRefreshNow = () => {
+    console.log("👆 [AppointmentFilter] Manual refresh clicked");
+    if (intervalRef.current)  clearInterval(intervalRef.current);
+    if (countdownRef.current) clearInterval(countdownRef.current);
+
+    fetchAppointments(true);
+
+    intervalRef.current = setInterval(() => {
+      fetchAppointments(false);
+    }, REFRESH_INTERVAL_MS);
+
+    countdownRef.current = setInterval(() => {
+      setCountdown((c) => (c <= 1 ? REFRESH_INTERVAL_MS / 1000 : c - 1));
+    }, 1_000);
   };
 
   const displayed = filterByDate(appointments, filterDate);
-  const isSearchDisabled =
-    status === "loading" || !patientName.trim() || !organizationName.trim();
 
-  // ─── Render ──────────────────────────────────────────────────────────────
+  const isReady = patientName.trim() && organizationName.trim();
+
+  console.log("🎨 [AppointmentFilter] Render - status:", status, "| isReady:", isReady, "| appointments.length:", appointments.length, "| displayed.length:", displayed.length);
+
+  
   return (
     <>
-      {/* Keyframe for spinner */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .appt-input:focus {
-          border-color: #3B82F6 !important;
-          box-shadow: 0 0 0 3px rgba(59,130,246,0.12) !important;
-          background: #fff !important;
-        }
-        .appt-btn-primary:hover:not(:disabled) {
-          opacity: 0.9;
-          transform: translateY(-1px);
-        }
-        .appt-btn-secondary:hover {
-          background: #E5E7EB !important;
-        }
+        @keyframes apptSpin  { to { transform: rotate(360deg); } }
+        @keyframes apptPulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(0.75); } }
+        .appt-input:focus { border-color: #3B82F6 !important; box-shadow: 0 0 0 3px rgba(59,130,246,0.12) !important; background: #fff !important; }
+        .appt-refresh-btn:hover { background: rgba(255,255,255,0.25) !important; }
+        .appt-tr:hover td { background: #F9FAFB; }
       `}</style>
 
-      <div style={styles.container}>
-        <div style={styles.card}>
-          {/* Header */}
-          <div style={styles.header}>
-            <div style={styles.headerIcon}>🗓</div>
-            <div>
-              <h2 style={styles.headerTitle}>Consultar Agendamentos</h2>
-              <p style={styles.headerSub}>
-                Busque consultas por paciente e organização
-              </p>
+      <div style={S.container}>
+        <div style={S.card}>
+          {/* ── Header ── */}
+          <div style={S.header}>
+            <div style={S.headerLeft}>
+              <div style={S.headerIcon}>🗓</div>
+              <div>
+                <h2 style={S.headerTitle}>My Appointments</h2>
+                <p style={S.headerSub}>Auto-refresh every 30 s</p>
+              </div>
             </div>
+
+            {isReady && (
+              <button
+                className="appt-refresh-btn"
+                style={S.refreshBadge}
+                onClick={handleRefreshNow}
+                title="Refresh now"
+              >
+                {status === "loading" ? (
+                  <span style={S.spinner} />
+                ) : (
+                  <span style={S.pulseRing} />
+                )}
+                {status === "loading"
+                  ? "Refreshing..."
+                  : `Next: ${countdown}s`}
+              </button>
+            )}
           </div>
 
-          <div style={styles.body}>
-            {/* Search Form */}
-            <div style={styles.formRow}>
-              <div style={styles.fieldGroup}>
-                <label style={styles.label}>Paciente</label>
-                <input
-                  className="appt-input"
-                  style={styles.input}
-                  type="text"
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  placeholder="Ex: Juliana Martinez"
-                  onKeyDown={(e) => e.key === "Enter" && !isSearchDisabled && handleSearch()}
-                />
+          <div style={S.body}>
+            {/* ── Context bar ── */}
+            {(patientName || organizationName || orgLoading || orgError) && (
+              <div style={{
+                display: "flex", alignItems: "center", gap: 8,
+                padding: "9px 14px",
+                background: orgError ? "#FEF2F2" : "#F0F9FF",
+                border: `1px solid ${orgError ? "#FECACA" : "#BAE6FD"}`,
+                borderRadius: 10, marginBottom: 20, flexWrap: "wrap",
+              }}>
+                {orgLoading ? (
+                  <>
+                    <span style={S.spinner} />
+                    <span style={{ fontSize: "0.8rem", color: "#6B7280" }}>
+                      Loading organization...
+                    </span>
+                  </>
+                ) : orgError ? (
+                  <>
+                    <span>⚠️</span>
+                    <span style={{ fontSize: "0.8rem", color: "#B91C1C" }}>{orgError}</span>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ fontSize: "0.78rem", color: "#0369A1", fontWeight: 600 }}>
+                      Session:
+                    </span>
+                    {patientName && (
+                      <span style={{
+                        display: "inline-flex", alignItems: "center", gap: 4,
+                        padding: "2px 10px", background: "#fff",
+                        border: "1px solid #BAE6FD", borderRadius: 6,
+                        fontSize: "0.8rem", color: "#0C4A6E", fontWeight: 500,
+                      }}>
+                        👤 {patientName}
+                      </span>
+                    )}
+                    {organizationName && (
+                      <span style={{
+                        display: "inline-flex", alignItems: "center", gap: 4,
+                        padding: "2px 10px", background: "#fff",
+                        border: "1px solid #BAE6FD", borderRadius: 6,
+                        fontSize: "0.8rem", color: "#0C4A6E", fontWeight: 500,
+                      }}>
+                        🏥 {organizationName}
+                      </span>
+                    )}
+                    {lastUpdated && (
+                      <span style={{ fontSize: "0.75rem", color: "#6B7280", marginLeft: "auto" }}>
+                        Last updated: {lastUpdated.toLocaleTimeString("en-US")}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
+            )}
 
-              <div style={styles.fieldGroup}>
-                <label style={styles.label}>Organização</label>
-                <input
-                  className="appt-input"
-                  style={styles.input}
-                  type="text"
-                  value={organizationName}
-                  onChange={(e) => setOrganizationName(e.target.value)}
-                  placeholder="Ex: Lucas TechHospital"
-                  onKeyDown={(e) => e.key === "Enter" && !isSearchDisabled && handleSearch()}
-                />
+            {/* ── Loading (initial) ── */}
+            {status === "loading" && appointments.length === 0 && (
+              <div style={S.emptyBox}>
+                <span style={{ ...S.spinner, width: 28, height: 28, borderWidth: 3 }} />
+                <p style={{ margin: "12px 0 0", fontSize: "0.9rem" }}>
+                  Loading appointments...
+                </p>
               </div>
+            )}
 
-              <div style={{ display: "flex", gap: 10 }}>
-                <button
-                  className="appt-btn-primary"
-                  style={{
-                    ...styles.btnPrimary,
-                    ...(isSearchDisabled ? styles.btnDisabled : {}),
-                  }}
-                  onClick={handleSearch}
-                  disabled={isSearchDisabled}
-                >
-                  {status === "loading" ? (
-                    <>
-                      <span style={styles.spinner} />
-                      Buscando...
-                    </>
-                  ) : (
-                    <>🔍 Buscar</>
-                  )}
-                </button>
-
-                <button
-                  className="appt-btn-secondary"
-                  style={styles.btnSecondary}
-                  onClick={handleClear}
-                >
-                  Limpar
-                </button>
+            {/* ── Session not ready ── */}
+            {!isReady && !orgLoading && status === "idle" && (
+              <div style={S.emptyBox}>
+                <div style={{ fontSize: 32, marginBottom: 8 }}>🔐</div>
+                <p style={{ margin: 0, fontWeight: 500 }}>
+                  Session not identified
+                </p>
+                <p style={{ margin: "4px 0 0", fontSize: "0.82rem" }}>
+                  Log in to view your appointments
+                </p>
               </div>
-            </div>
+            )}
 
-            {/* Error */}
+            
             {status === "error" && (
-              <div style={styles.errorBox}>
+              <div style={S.errorBox}>
                 <span>⚠️</span>
                 <div>
-                  <strong>Erro ao buscar agendamentos</strong>
+                  <strong>Error fetching appointments</strong>
                   <br />
                   <span style={{ opacity: 0.85 }}>{errorMessage}</span>
                 </div>
               </div>
             )}
 
-            {/* Results */}
+            
             {status === "success" && (
               <>
-                <div style={styles.divider} />
+                <div style={S.divider} />
 
-                {/* Date filter + meta */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
-                  <div style={{ ...styles.fieldGroup, maxWidth: 220, marginBottom: 0 }}>
-                    <label style={styles.label}>Filtrar por data</label>
+                <div style={S.filterRow}>
+                  <div style={S.fieldGroup}>
+                    <label style={S.label}>Filter by date</label>
                     <input
                       className="appt-input"
-                      style={styles.input}
-                      type="date"
-                      value={filterDate}
-                      onChange={(e) => setFilterDate(e.target.value)}
+                      style={S.input}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="yyyy/mm/dd"
+                      value={filterDateInput}
+                      onChange={(e) => handleFilterDateChange(e.target.value)}
                     />
                   </div>
-
-                  <p style={styles.resultsCount}>
+                  <span style={S.resultsCount}>
                     {displayed.length > 0
-                      ? `${displayed.length} agendamento${displayed.length !== 1 ? "s" : ""} encontrado${displayed.length !== 1 ? "s" : ""}`
-                      : "Nenhum agendamento para este filtro"}
-                  </p>
+                      ? `${displayed.length} appointment${displayed.length !== 1 ? "s" : ""}`
+                      : "No results for this filter"}
+                  </span>
                 </div>
 
-                {/* Table */}
                 {displayed.length > 0 ? (
-                  <div style={styles.tableWrapper}>
-                    <table style={styles.table}>
+                  <div style={S.tableWrapper}>
+                    <table style={S.table}>
                       <thead>
                         <tr>
-                          {[
-                            "Organização",
-                            "Paciente",
-                            "Médico",
-                            "Especialização",
-                            "Data/Hora",
-                            "Status",
-                            "Criado em",
-                            "Atualizado em",
-                          ].map((col) => (
-                            <th key={col} style={styles.th}>
-                              {col}
-                            </th>
+                          {["Organization","Patient","Doctor","Specialization","Date/Time","Status","Created at","Updated at"].map((col) => (
+                            <th key={col} style={S.th}>{col}</th>
                           ))}
                         </tr>
                       </thead>
@@ -555,28 +653,24 @@ const AppointmentFilter: React.FC = () => {
                         {displayed.map((appt, i) => (
                           <tr
                             key={`${appt.date_time}-${i}`}
-                            style={hoveredRow === i ? styles.trHover : {}}
+                            className="appt-tr"
                             onMouseEnter={() => setHoveredRow(i)}
                             onMouseLeave={() => setHoveredRow(null)}
                           >
-                            <td style={styles.td}>{appt.organization_name}</td>
-                            <td style={{ ...styles.td, fontWeight: 500 }}>
-                              {appt.patient_name}
-                            </td>
-                            <td style={styles.td}>{appt.doctor_name}</td>
-                            <td style={styles.td}>{appt.specialization}</td>
-                            <td style={{ ...styles.td, whiteSpace: "nowrap" }}>
+                            <td style={S.td}>{appt.organization_name}</td>
+                            <td style={{ ...S.td, fontWeight: 500 }}>{appt.patient_name}</td>
+                            <td style={S.td}>{appt.doctor_name}</td>
+                            <td style={S.td}>{appt.specialization}</td>
+                            <td style={{ ...S.td, whiteSpace: "nowrap" }}>
                               {formatDateTime(appt.date_time)}
                             </td>
-                            <td style={styles.td}>
-                              <span style={getStatusStyle(appt.status)}>
-                                {appt.status}
-                              </span>
+                            <td style={S.td}>
+                              <span style={getStatusStyle(appt.status)}>{appt.status}</span>
                             </td>
-                            <td style={{ ...styles.td, whiteSpace: "nowrap", color: "#9CA3AF", fontSize: "0.8rem" }}>
+                            <td style={{ ...S.td, whiteSpace: "nowrap", color: "#9CA3AF", fontSize: "0.78rem" }}>
                               {formatDateTime(appt.created_at)}
                             </td>
-                            <td style={{ ...styles.td, whiteSpace: "nowrap", color: "#9CA3AF", fontSize: "0.8rem" }}>
+                            <td style={{ ...S.td, whiteSpace: "nowrap", color: "#9CA3AF", fontSize: "0.78rem" }}>
                               {formatDateTime(appt.updated_at)}
                             </td>
                           </tr>
@@ -585,27 +679,15 @@ const AppointmentFilter: React.FC = () => {
                     </table>
                   </div>
                 ) : (
-                  <div style={styles.emptyBox}>
+                  <div style={S.emptyBox}>
                     <div style={{ fontSize: 36, marginBottom: 8 }}>📭</div>
-                    <p style={{ margin: 0, fontWeight: 500 }}>
-                      Nenhum agendamento nesta data
-                    </p>
+                    <p style={{ margin: 0, fontWeight: 500 }}>No appointments on this date</p>
                     <p style={{ margin: "4px 0 0", fontSize: "0.82rem" }}>
-                      Tente remover o filtro de data
+                      Try removing the date filter
                     </p>
                   </div>
                 )}
               </>
-            )}
-
-            {/* Idle state hint */}
-            {status === "idle" && (
-              <div style={{ ...styles.emptyBox, paddingTop: 32, paddingBottom: 32 }}>
-                <div style={{ fontSize: 32, marginBottom: 8 }}>🔍</div>
-                <p style={{ margin: 0, fontSize: "0.88rem" }}>
-                  Preencha os campos acima para buscar agendamentos
-                </p>
-              </div>
             )}
           </div>
         </div>

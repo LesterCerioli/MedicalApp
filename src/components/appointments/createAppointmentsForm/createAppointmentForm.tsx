@@ -15,8 +15,10 @@ const CreateAppointmentsForm: React.FC = () => {
   const [patientName, setPatientName] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>(""); 
   const [organization_name, setOrganizationName] = useState<string>("");
-  const [selectedDate, setSelectedDate] = useState<string>("");
-  const [time, setTime] = useState<string>("");
+  const [selectedDate, setSelectedDate] = useState<string>(""); // armazenado como yyyy-MM-dd
+  const [dateInput, setDateInput] = useState<string>("");        // exibido como yyyy/mm/dd
+  const [time, setTime] = useState<string>("");                  // armazenado como HH:mm (24h)
+  const [timeInput, setTimeInput] = useState<string>("");        // exibido como hh:mm AM/PM
   const [selectedDoctor, setSelectedDoctor] = useState<string>("");
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>("");
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>("");
@@ -44,13 +46,71 @@ const CreateAppointmentsForm: React.FC = () => {
     selectedDoctor: "",
     notes: "",
   });
+
+  // ===== Helpers de data e hora (sem biblioteca) =====
+
+  // Recebe o que o usuário digita e formata como yyyy/mm/dd.
+  // Mantém selectedDate em yyyy-MM-dd quando a data está completa.
+  const handleDateChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, "").slice(0, 8); // yyyymmdd
+    let display = digits;
+    if (digits.length > 6) {
+      display = `${digits.slice(0, 4)}/${digits.slice(4, 6)}/${digits.slice(6, 8)}`;
+    } else if (digits.length > 4) {
+      display = `${digits.slice(0, 4)}/${digits.slice(4, 6)}`;
+    }
+    setDateInput(display);
+
+    if (digits.length === 8) {
+      setSelectedDate(`${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`);
+    } else {
+      setSelectedDate("");
+    }
+    setErrors((prev) => ({ ...prev, date: "" }));
+  };
+
+  // Converte "02:00 PM" -> "14:00" (24h). Retorna "" se inválido.
+  const parseTimeTo24 = (display: string): string => {
+    const m = display.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!m) return "";
+    let h = parseInt(m[1], 10);
+    const min = m[2];
+    const ap = m[3].toUpperCase();
+    if (h < 1 || h > 12 || parseInt(min, 10) > 59) return "";
+    if (ap === "PM" && h !== 12) h += 12;
+    if (ap === "AM" && h === 12) h = 0;
+    return `${String(h).padStart(2, "0")}:${min}`;
+  };
+
+  // Formata o que o usuário digita para o padrão hh:mm AM/PM.
+  const handleTimeChange = (raw: string) => {
+    // separa dígitos e a parte AM/PM
+    const upper = raw.toUpperCase();
+    const ap = upper.includes("P") ? "PM" : upper.includes("A") ? "AM" : "";
+    const digits = upper.replace(/[^\d]/g, "").slice(0, 4); // hhmm
+
+    let display = digits;
+    if (digits.length > 2) {
+      display = `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+    }
+    if (ap) {
+      display = `${display} ${ap}`;
+    }
+    setTimeInput(display);
+
+    const parsed = parseTimeTo24(display);
+    setTime(parsed);
+    setErrors((prev) => ({ ...prev, time: "" }));
+  };
+
+  // ===================================================
   
   useEffect(() => {
     if (showSuccessToast) {
       const timer = setTimeout(() => {
         setShowSuccessToast(false);
         setSuccessMessage("");
-      }, 5000); // 5 segundos
+      }, 5000); // 5 seconds
       return () => clearTimeout(timer);
     }
   }, [showSuccessToast]);
@@ -274,7 +334,7 @@ const CreateAppointmentsForm: React.FC = () => {
         
         console.log("✅ Success:", response.data);
         
-        // Mostrar tarja de sucesso em vez de alert
+        // Show success toast instead of alert
         setSuccessMessage("Appointment scheduled successfully! Check your email.");
         setShowSuccessToast(true);
         
@@ -310,7 +370,9 @@ const CreateAppointmentsForm: React.FC = () => {
     setUserEmail(storedUserEmail || "");
     setOrganizationName("");
     setSelectedDate("");
+    setDateInput("");
     setTime("");
+    setTimeInput("");
     setSelectedDoctor("");
     setSelectedDoctorId("");
     setSelectedSpecialty("");
@@ -344,7 +406,7 @@ const CreateAppointmentsForm: React.FC = () => {
 
   return (
     <S.OuterContainer>
-      {/* Tarja de Sucesso */}
+      {/* Success Toast */}
       {showSuccessToast && (
         <S.SuccessToast>
           ✅ {successMessage}
@@ -528,27 +590,26 @@ const CreateAppointmentsForm: React.FC = () => {
             )}
           </S.InputContainer>
 
+          {/* DATE - input de texto, formato yyyy/mm/dd (sem biblioteca) */}
           <S.InputContainer>
             <S.Input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setErrors({ ...errors, date: "" });
-              }}
+              type="text"
+              inputMode="numeric"
+              placeholder="yyyy/mm/dd"
+              value={dateInput}
+              onChange={(e) => handleDateChange(e.target.value)}
               style={{ borderColor: errors.date ? "red" : "#ccc" }}
             />
             {errors.date && <S.ErrorText>{errors.date}</S.ErrorText>}
           </S.InputContainer>
 
+          {/* TIME - input de texto, formato 02:00 AM (sem biblioteca) */}
           <S.InputContainer>
             <S.Input
-              type="time"
-              value={time}
-              onChange={(e) => {
-                setTime(e.target.value);
-                setErrors({ ...errors, time: "" });
-              }}
+              type="text"
+              placeholder="hh:mm AM/PM"
+              value={timeInput}
+              onChange={(e) => handleTimeChange(e.target.value)}
               style={{ borderColor: errors.time ? "red" : "#ccc" }}
             />
             {errors.time && <S.ErrorText>{errors.time}</S.ErrorText>}
@@ -580,7 +641,7 @@ const CreateAppointmentsForm: React.FC = () => {
               {isSubmitting ? "Scheduling..." : "Confirm"}
             </S.ConfirmButton>
             <S.CancelButton onClick={handleCancel} disabled={isSubmitting}>
-              Cancelar
+              Cancel
             </S.CancelButton>
           </S.ButtonContainer>
         </S.FormContainer>
