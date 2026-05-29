@@ -1,7 +1,7 @@
 import { Header } from "@/components/shared/header/header";
 import { Footer } from "@/components/shared/footer/footer";
 import StyledComponentsRegistry from "../lib/registry";
-import "./globals.css";
+
 import type { Metadata } from "next";
 import { Montserrat } from "next/font/google";
 
