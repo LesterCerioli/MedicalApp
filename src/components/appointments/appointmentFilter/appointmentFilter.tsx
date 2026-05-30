@@ -2,7 +2,6 @@
 
 import React, { useState, useRef, useEffect, useCallback, CSSProperties } from "react";
 
-// ─── Types ──────────────────────────────────────────────────────────────────
 
 interface AppointmentResponse {
   organization_name: string;
@@ -19,7 +18,6 @@ interface AppointmentResponse {
 
 type FetchStatus = "idle" | "loading" | "success" | "error";
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function formatDateTime(isoString: string): string {
   return new Date(isoString).toLocaleString("pt-BR", {
@@ -69,10 +67,9 @@ function getStatusStyle(status: string): CSSProperties {
   };
 }
 
-// ─── Auto-refresh interval (ms) ──────────────────────────────────────────────
+
 const REFRESH_INTERVAL_MS = 30_000;
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
 
 const S: Record<string, CSSProperties> = {
   container: {
@@ -355,7 +352,7 @@ const AppointmentFilter: React.FC = () => {
     return () => clearTimeout(t);
   }, [userEmail]);
 
-  // ── Core fetch usando a API ROUTE do Next.js ────────────────────────────────
+  
   const fetchAppointments = useCallback(async (showLoading = false) => {
     console.log("📋 [fetchAppointments] Chamado com showLoading:", showLoading);
     console.log("📋 [fetchAppointments] patientName:", patientName.trim() || "(vazio)");
@@ -372,7 +369,7 @@ const AppointmentFilter: React.FC = () => {
     }
 
     try {
-      // 🔴🔴🔴 AQUI ESTÁ A CHAMADA PARA A API ROUTE DO NEXT.JS 🔴🔴🔴
+      
       const url = `/api/appointments/patient/${encodeURIComponent(patientName.trim())}/${encodeURIComponent(organizationName.trim())}`;
       console.log("🌐 [fetchAppointments] Chamando API Route do Next.js:", url);
       
@@ -406,7 +403,7 @@ const AppointmentFilter: React.FC = () => {
     }
   }, [patientName, organizationName]);
 
-  // ── Step 3: Auto-fetch once both params are ready ─────────────────────────
+  
   useEffect(() => {
     console.log("🔄 [AppointmentFilter] useEffect fetch - patientName:", patientName.trim() || "(vazio)", "| organizationName:", organizationName.trim() || "(vazio)");
     if (!patientName.trim() || !organizationName.trim()) {
@@ -415,16 +412,16 @@ const AppointmentFilter: React.FC = () => {
     }
 
     console.log("🚀 [AppointmentFilter] Ambos prontos! Iniciando fetchAppointments...");
-    // Initial fetch
+    
     fetchAppointments(true);
 
-    // Auto-refresh interval
+    
     intervalRef.current = setInterval(() => {
       console.log("⏰ [AppointmentFilter] Interval triggered - auto-refresh");
       fetchAppointments(false);
     }, REFRESH_INTERVAL_MS);
 
-    // Countdown ticker
+    
     countdownRef.current = setInterval(() => {
       setCountdown((c) => (c <= 1 ? REFRESH_INTERVAL_MS / 1000 : c - 1));
     }, 1_000);
@@ -436,7 +433,7 @@ const AppointmentFilter: React.FC = () => {
     };
   }, [patientName, organizationName, fetchAppointments]);
 
-  // ── Manual refresh ────────────────────────────────────────────────────────
+  
   const handleRefreshNow = () => {
     console.log("👆 [AppointmentFilter] Refresh manual clicado");
     if (intervalRef.current)  clearInterval(intervalRef.current);
@@ -459,7 +456,7 @@ const AppointmentFilter: React.FC = () => {
 
   console.log("🎨 [AppointmentFilter] Render - status:", status, "| isReady:", isReady, "| appointments.length:", appointments.length, "| displayed.length:", displayed.length);
 
-  // ─── Render ───────────────────────────────────────────────────────────────
+  
   return (
     <>
       <style>{`
@@ -582,7 +579,7 @@ const AppointmentFilter: React.FC = () => {
               </div>
             )}
 
-            {/* ── Error ── */}
+            
             {status === "error" && (
               <div style={S.errorBox}>
                 <span>⚠️</span>
@@ -594,7 +591,7 @@ const AppointmentFilter: React.FC = () => {
               </div>
             )}
 
-            {/* ── Results ── */}
+            
             {status === "success" && (
               <>
                 <div style={S.divider} />
