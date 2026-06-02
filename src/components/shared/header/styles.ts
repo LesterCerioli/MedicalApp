@@ -5,9 +5,8 @@ export const Container = styled.header`
 
 export const NavBar = styled.nav`
   display: flex;
-  justify-content: flex-start;   /* desktop: tudo à esquerda */
+  justify-content: space-between;
   align-items: center;
-  gap: 2rem;                     /* espaço entre logo e links */
   width: 100%;
   padding: 0 80px;
   background: #382EC4;
@@ -23,8 +22,6 @@ export const NavBar = styled.nav`
   }
 
   @media (max-width: 1000px) {
-    justify-content: space-between;  /* mobile: mantém como estava */
-    gap: 0;
     padding: 0 40px;
   }
 `;
@@ -47,8 +44,7 @@ export const HamburgerMenu = styled.div`
 `
 
 export const MajorLinksContainer = styled.div`
-  display: flex;
-  align-items: center;
+  width: auto; // Alterado de 60% para auto
 
   @media (max-width: 1000px) {
     width: 0;
