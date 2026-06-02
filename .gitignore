@@ -13,4 +13,5 @@ dist/
 build/
 *.log
 *.bak
-*.tmp           
+*.tmp     
+.next/      
