@@ -2,8 +2,8 @@
 
 export async function getExternalToken() {
     const API_URL = process.env.MEDICAL_APP_API002_BASE_URL;
-    const CLIENT_ID = 'lts_a7f_5202l';
-    const CLIENT_SECRET = 'k9Hp4$mQ!2vN6rT1';
+    const CLIENT_ID = process.env.CLIENT_ID_1;
+    const CLIENT_SECRET = process.env.SECRET_1;
 
     const response = await fetch(`${API_URL}/auth/token`, {
         method: "POST",

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getOrganizationByEmail } from "@/services/userService";
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request, { params }) {
   try {
     const { searchParams } = new URL(request.url);
