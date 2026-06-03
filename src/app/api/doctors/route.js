@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getDoctorsByOrganization } from "@/services/doctorService";
 
+export const dynamic = 'force-dynamic';
+
 // =============================================================================
 // GET /api/doctors?organization_name=xxx&specialization=xxx&page=1&size=100
 // =============================================================================
